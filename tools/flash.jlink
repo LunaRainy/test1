@@ -1,0 +1,8 @@
+ExitOnError 1
+r
+h
+LoadFile fsync.bin 0x08000000
+VerifyBin fsync.bin 0x08000000
+r
+g
+exit
