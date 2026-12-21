@@ -29,10 +29,16 @@ jobs:
       - name: Install ARM GNU Toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi
+          sudo apt-get install -y cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi python3-venv
       - name: Configure
         run: cmake -S . -B build -G Ninja
       - name: Build firmware
         run: cmake --build build --parallel
       - name: Verify generated images
         run: python3 tools/verify.py build
+      - name: Install Unicorn for Cortex-M3 smoke test
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install unicorn==2.1.4
+      - name: Run Cortex-M3 instruction smoke test
+        run: .venv/bin/python tests/arm_smoke.py build

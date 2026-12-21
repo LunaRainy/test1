@@ -19,7 +19,5 @@
 #define CFG_TUD_CDC_RX_EPSIZE        64
 #define CFG_TUD_CDC_TX_EPSIZE        64
 
-/* STM32F103 FSDEV has a 512-byte packet memory area (PMA). */
-#define CFG_TUSB_FSDEV_PMA_SIZE      512
 
 #endif /* FSYNC_TUSB_CONFIG_H */
