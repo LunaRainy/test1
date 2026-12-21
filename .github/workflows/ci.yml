@@ -42,3 +42,14 @@ jobs:
           .venv/bin/pip install unicorn==2.1.4
       - name: Run Cortex-M3 instruction smoke test
         run: .venv/bin/python tests/arm_smoke.py build
+      - name: Upload firmware images
+        uses: actions/upload-artifact@v4
+        with:
+          name: fsync-firmware-${{ github.sha }}
+          path: |
+            build/fsync.bin
+            build/fsync.hex
+            build/fsync.elf
+            build/fsync.map
+          if-no-files-found: error
+          retention-days: 14
