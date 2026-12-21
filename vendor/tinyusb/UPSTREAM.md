@@ -7,7 +7,7 @@ This directory vendors the TinyUSB device stack and STM32 FSDEV device controlle
 - Upstream commit date: 2026-12-20
 - License: MIT; see LICENSE.
 
-Only the files required for one USB CDC ACM device on STM32F103 (USB FSDEV, 512-byte PMA) are included. The STM32F1 board glue, clock setup, descriptors, and application transport adapter live in `app/usb_cdc.c` and `app/tusb_config.h`.
+Only the files required for one USB CDC ACM device on STM32F103 (USB FSDEV, 512-byte PMA) are included, plus TinyUSB's shared core and the private host header included unconditionally by that core. The STM32F1 board glue, clock setup, descriptors, and application transport adapter live in `app/usb_cdc.c` and `app/tusb_config.h`.
 
 
 ## Local compatibility patch

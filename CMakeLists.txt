@@ -21,6 +21,7 @@ set(cpu -mcpu=cortex-m3 -mthumb -mfloat-abi=soft)
 set(linker "${CMAKE_CURRENT_SOURCE_DIR}/stm32f103c8.ld")
 file(GLOB drivers CONFIGURE_DEPENDS vendor/hal/Src/*.c)
 set(tinyusb_sources
+  vendor/tinyusb/src/tusb.c
   vendor/tinyusb/src/common/tusb_fifo.c
   vendor/tinyusb/src/device/usbd.c
   vendor/tinyusb/src/class/cdc/cdc_device.c
