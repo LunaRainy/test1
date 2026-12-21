@@ -1,17 +1,17 @@
 # STM32F103C8T6 可编程 FSYNC 发生器
 
-面向小蓝板、公司 Sensor 模组和金思特 LA2016 的同步切换测试。使用 ST HAL、TIM3 硬件 PWM、USART1 和裸机主循环。默认外部晶体 **8 MHz**。软件只控制激励，不能读回模组内部状态。
+面向小蓝板、公司 Sensor 模组和金思特 LA2016 的同步切换测试。使用 ST HAL、TIM3 硬件 PWM、USB CDC / USART1 双控制台和裸机主循环。默认外部晶体 **8 MHz**。USB 只负责命令与日志传输，实时 FSYNC 仍由 TIM3 硬件输出。软件只控制激励，不能直接读回模组内部状态。
 
 **上电即输出。** BOOT0 接低、PB12 悬空，烧录复位后 PA6 在 TIM3 的第一个自然周期边界开始连续输出 30 Hz、1500 µs、高有效的 FSYNC。只需小蓝板供电，无须串口、分析仪或 Sensor 反馈。确认模组电压和驱动方向兼容后，只需连接 PA6 到 FSYNC 输入并共地。上电即有推挽输出，`stop` 也会主动驱动无效电平，均非高阻。低有效模组尤其要注意上电阶段。
 
 - [接线与电压](#wiring) · [编译烧录](#build) · [串口命令](#cli) · [用例与波形](#cases)
 - [LA2016 实测与三帧判定](#capture) · [逐帧 CSV 分析](#csv) · [定时器实现](#timing) · [复验](#verify)
-- [预编译 BIN](firmware/fsync.bin) · [HEX](firmware/fsync.hex) · [ELF](firmware/fsync.elf) · [本次验证记录](VALIDATION.md)
+- [历史预编译 BIN](firmware/fsync.bin) · [HEX](firmware/fsync.hex) · [ELF](firmware/fsync.elf) · [本次验证记录](VALIDATION.md)
 
 ## 第一次跑通（串口和分析仪均可选）
 
 1. BOOT0 接低。PB12 悬空，接好 SWD，给小蓝板独立供电。若需要观察波形，LA2016 的 D0、D1、D2、D3 依次接 PA6、PA7、PB0、PB1，地线接小蓝板 GND。
-2. 将 `firmware/fsync.hex` 烧入小蓝板，或运行下文的 J-Link 脚本。复位后即自动持续输出。需要修改参数时再连接串口，打开 **115200、8N1、无流控**，发送 ASCII 命令并加回车或换行。
+2. 先按第 2 节构建本次固件，再将 `build/fsync.hex` 烧入小蓝板，或运行 `tools/flash.ps1 -ImageDir .\build` 烧录脚本。复位后即自动持续输出。需要修改参数时，优先使用小蓝板板载 USB 接口：连接 USB 数据线后，Windows 应枚举出 **FSYNC Generator** 虚拟 COM 口。终端设 **115200、8N1、无流控**，发送 ASCII 命令并加回车或换行。CDC 的波特率只是串口终端兼容参数，不改变 USB 物理速率。USART1 仍保留为 USB CDC 不可用时的 USB-TTL 备用通道。
 3. 无需发送 `start`。如需模拟丢失与恢复，先确认 D0 是高有效、1500 µs、平均 30 Hz。LA2016 设 D3 上升沿触发，保留至少 0.7 s 预触发，再执行后两条。下面的命令**逐行发**，每条都等响应。
 
 ```text
@@ -57,11 +57,12 @@ case 900
 - D1～D3 是发生器的 3.3 V 标记输出，只接测量设备。不要跟模组输出相连。若分析仪使用共享阈值，须让阈值同时落在各通道实际低、高电平之间并留足噪声裕量。没有共同窗口时先统一测量电平域或分次测，不能只按 3.3 V 设置去量 1.8 V。
 - 目前只确认模组有 FSYNC 引出。仅测 D0～D3 可验激励，无法确认内部模式或三帧同步。可请模组固件在进入自同步、确认恢复、切回 Slave 时打 GPIO 标记，或提供有帧号的日志/状态寄存器。优先同时引出 EOF。
 
-### 1.2　板载串口与 J-Link
+### 1.2　USB CDC、USART1 与 J-Link
 
 | 小蓝板 | 连接 | 注意 |
 |---|---|---|
-| PA9 / USART1_TX | USB 转串口 RXD | 3.3 V TTL，无需接转换器 VCC |
+| 板载 USB D- / PA11、D+ / PA12 | 电脑 USB 数据线 | USB CDC 虚拟 COM；无需 USB-TTL 模块 |
+| PA9 / USART1_TX | USB 转串口 RXD | 3.3 V TTL，无需接转换器 VCC，作为备用控制台 |
 | PA10 / USART1_RX | USB 转串口 TXD | 使用 3.3 V 逻辑，禁用 RS-232 正负电压 |
 | PA13 / SWDIO | J-Link SWDIO | 保留 SWD |
 | PA14 / SWCLK | J-Link SWCLK | 初始速度 1000 kHz |
@@ -69,26 +70,33 @@ case 900
 | NRST | J-Link nRESET | 建议接上，便于复位连接 |
 | GND | 两个设备各自 GND | 小蓝板用一种可靠电源，例如自己的 USB 供电 |
 
-板上 USB 插座在此工程中只用于供电，不提供 USB 虚拟串口。SWD 接线可对照 [SEGGER 的 STM32 接线说明](https://kb.segger.com/Connecting_to_STM32_Nucleo_boards)。芯片引脚和存储容量见 [ST 数据手册](https://www.st.com/resource/en/datasheet/stm32f103t8.pdf)。
+板载 USB 插座现在同时承担供电和 USB CDC 虚拟串口。STM32F103 的 FSDEV 没有内部 D+ 上拉开关，常见 Blue Pill 依靠板上约 1.5 kΩ 的 D+ 到 3.3 V 上拉电阻；若克隆板缺少该电阻，设备不会枚举为 COM 口。USB D+/D- 使用 PA12/PA11。若设备管理器没有出现 FSYNC Generator，先检查数据线、板载 USB 连接和 D+ 上拉。USB CDC 与 USART1 共用命令解析器，但不要同时从两个接口发送命令。SWD 接线可对照 [SEGGER 的 STM32 接线说明](https://kb.segger.com/Connecting_to_STM32_Nucleo_boards)。芯片引脚和存储容量见 [ST 数据手册](https://www.st.com/resource/en/datasheet/stm32f103t8.pdf)。
 
 <a id="build"></a>
 
 ## 2　构建与烧录
 
-在解压后的工程根目录操作。已附所需 STM32CubeF1 V1.8.7 的 HAL、CMSIS、GCC 启动文件和许可证，构建无需联网或 CubeMX。使用 CMake ≥3.20、Ninja、Arm GNU Toolchain，推荐本次验证过的 14.2.Rel1。把 `arm-none-eabi-gcc`、`arm-none-eabi-objcopy`、`arm-none-eabi-size` 加到 PATH。校验和分析脚本用 Python 3.9+。
+在解压后的工程根目录操作。已附所需 STM32CubeF1 V1.8.7 的 HAL、CMSIS、GCC 启动文件和许可证，以及精简的 TinyUSB CDC Device / STM32F1 FSDEV 源码（MIT，固定版本见 `vendor/tinyusb/UPSTREAM.md`），构建无需联网或 CubeMX。使用 CMake ≥3.20、Ninja、Arm GNU Toolchain，推荐本次验证过的 14.2.Rel1。把 `arm-none-eabi-gcc`、`arm-none-eabi-objcopy`、`arm-none-eabi-size` 加到 PATH。校验和分析脚本用 Python 3.9+。
 
 ```powershell
 cmake -S . -B build -G Ninja
 cmake --build build --parallel
 python tools/verify.py build
+
+# 可选：在本机运行不依赖硬件的调度器与命令测试
+cmake -S . -B host -G Ninja -DFSYNC_HOST=ON
+cmake --build host
+ctest --test-dir host --output-on-failure
 ```
+
+**注意：** 仓库现有 `firmware/` 预编译文件是 USB CDC 改造前的历史版本，未包含本分支新增的 USB 虚拟串口。要测试 USB CDC，必须按上面的命令重新构建并烧录 `build/fsync.hex`；不要把旧预编译文件当作本次改造的固件。
 
 `build/fsync.elf` 含调试信息，`build/fsync.bin` 是裸镜像，`build/fsync.hex` 含地址，`build/fsync.map` 用于排查占用。预编译文件在 `firmware/`。C8 按 **64 KiB Flash、20 KiB RAM** 链接，向量表和 Flash 起点均为 `0x08000000`，初始 MSP 为 `0x20005000`，不为其他 Bootloader 预留偏移。若板上已有需保留的程序，请先备份，烧录会覆盖目标区域。BOOT0 保持低。
 
 安装 SEGGER J-Link Software，确保 `JLink.exe` 在 PATH 中。下面两条烧录命令按需要任选一条，只对指定小蓝板执行。
 
 ```powershell
-# 烧录随包预编译 BIN
+# 烧录随包历史 BIN（不含 USB CDC）
 .\tools\flash.ps1
 # 烧录本次编译 BIN
 .\tools\flash.ps1 -ImageDir .\build -Speed 1000
@@ -106,9 +114,9 @@ Pop-Location
 
 <a id="cli"></a>
 
-## 3　USART1 命令与日志
+## 3　USB CDC / USART1 命令与日志
 
-ASCII，大小写不敏感，空格或 Tab 分隔，行末 CR、LF、CRLF 均可。最大 799 字节。不接收单位符号，不接收负数或科学计数。基准初始值为 **30 Hz、1500 µs、高有效**，这是方便观察的激励起点，必须按模组规范调整。
+USB CDC 与 USART1 使用同一套 ASCII 命令解析器：大小写不敏感，空格或 Tab 分隔，行末 CR、LF、CRLF 均可。最大 799 字节。不接收单位符号，不接收负数或科学计数。基准初始值为 **30 Hz、1500 µs、高有效**，这是方便观察的激励起点，必须按模组规范调整。Windows 可在设备管理器的“端口（COM 和 LPT）”中查找 **FSYNC Generator**。终端可设 115200、8N1、无流控；USB CDC 的实际传输由 USB Full-Speed 完成，波特率设置不参与 FSYNC 定时。打开 CDC COM 口并发送第一条命令后，响应和日志会经 USB 返回；未连接 CDC 控制台时仍可通过 USART1 输出。
 
 | 命令 | 功能与边界 |
 |---|---|

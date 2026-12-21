@@ -1,8 +1,10 @@
 #include "stm32f1xx_hal.h"
 #include "command.h"
+#include "usb_cdc.h"
 #include <stdarg.h>
 
-/* 所有打印、分词、参数检查均在主循环。TIM3 的优先级高于 USART1 和 SysTick。
+/* 所有打印、分词、参数检查均在主循环。TIM3 优先级高于 USB、USART1 和 SysTick。
+ * USB CDC 与 USART1 共用同一命令解析器；USB 只传输命令和日志，不参与实时 PWM 生成。
  * 只有初始化调用 HAL 配置定时器；运行时直接写预装载寄存器，避免重复启动或 UG。
  * PB12 为上电模式选择，PA6 / PA7 / PB0 / PB1 均为 TIM3 无重映射输出。 */
 static UART_HandleTypeDef uart;
@@ -97,7 +99,7 @@ void USART1_IRQHandler(void)
 }
 
 /* 仅处理协议中的 %s、%c、%u、%lu，用静态上限的栈缓冲，避免依赖堆及文件系统。
- * GCC 同时检查调用点的格式和参数类型。发送被 TIM3 和串口接收中断正常抢占。 */
+ * GCC 同时检查调用点的格式和参数类型。发送被 TIM3、USB 和 USART1 中断正常抢占。 */
 static void say(const char *fmt, ...) __attribute__((format(printf,1,2)));
 static void say(const char *fmt, ...)
 {
@@ -125,8 +127,15 @@ static void say(const char *fmt, ...)
         fmt++;
     }
     va_end(ap);
-    if (n)
-        HAL_UART_Transmit(&uart,(uint8_t *)buf,(uint16_t)n,100);
+    if (n) {
+        /* CDC 主机已连接（DTR 有效或已收到命令）时优先走 USB；否则保留 USART1 调试口。
+         * USB 写入只进入 TinyUSB FIFO，实际传输由主循环的 usb_cdc_task() 推进。 */
+        if (usb_cdc_connected()) {
+            (void)usb_cdc_write(buf,n);
+        } else {
+            (void)HAL_UART_Transmit(&uart,(uint8_t *)buf,(uint16_t)n,100);
+        }
+    }
 }
 
 static void preload(Frame f)
@@ -291,12 +300,18 @@ static void poll_line(void)
         rx_fault=false;
         __enable_irq();
         discard=true; used=0;
-        say("ERR UART overrun/noise; send newline, retry\r\n");
+        say("ERR UART RX overrun/noise; send newline, retry\r\n");
     }
-    if (rx_out==rx_in) return;
-    __DMB();
-    uint8_t c=rx[rx_out];
-    rx_out=(rx_out+1u)%RX_SIZE;
+    uint8_t c;
+    if (rx_out!=rx_in) {
+        __DMB();
+        c=rx[rx_out];
+        rx_out=(rx_out+1u)%RX_SIZE;
+    } else if (usb_cdc_available()) {
+        if (usb_cdc_read(&c,1u)!=1u) return;
+    } else {
+        return;
+    }
     if (c=='\r' || c=='\n') {
         if (discard) say("ERR line discarded\r\n");
         else if (used) { line[used]=0; handle(line); }
@@ -316,17 +331,20 @@ int main(void)
     GPIO_InitTypeDef strap={.Pin=GPIO_PIN_12,.Mode=GPIO_MODE_INPUT,.Pull=GPIO_PULLUP};
     HAL_GPIO_Init(GPIOB,&strap);
     uart_init();
+    bool usb_ok=usb_cdc_init();
     bool standalone=HAL_GPIO_ReadPin(GPIOB,GPIO_PIN_12)==GPIO_PIN_RESET;
     timer_init(standalone);
-    say("FSYNC F103C8 TIM3 PA6 1us | %s | help\r\n",standalone?"AUTO":"PWM RUN");
+    say("FSYNC F103C8 TIM3 PA6 1us | %s | USB CDC + USART1 | help\r\n",standalone?"AUTO":"PWM RUN");
+    if (!usb_ok) say("WARN USB CDC init failed; USART1 remains available\r\n");
     if (standalone) {
         char run[]="auto";
         handle(run);
     }
     for (;;) {
+        usb_cdc_task();
         poll_line();
-        /* 先取出日志副本再发送。高帧率下允许丢日志并计数，绝不让 UART 拖慢 PWM。 */
-        if (ev_out!=ev_in && rx_in==rx_out) {
+        /* 先取出日志副本再发送。高帧率下允许丢日志并计数，绝不让控制台输出拖慢 PWM。 */
+        if (ev_out!=ev_in && rx_in==rx_out && usb_cdc_available()==0u) {
             __DMB();
             Event e=events[ev_out];
             __DMB();

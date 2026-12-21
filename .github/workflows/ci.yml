@@ -1,0 +1,38 @@
+name: Firmware CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Native command and scheduler tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B host -G Ninja -DFSYNC_HOST=ON
+      - name: Build
+        run: cmake --build host --parallel
+      - name: Test
+        run: ctest --test-dir host --output-on-failure
+
+  arm-build:
+    name: STM32F103 cross build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM GNU Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi
+      - name: Configure
+        run: cmake -S . -B build -G Ninja
+      - name: Build firmware
+        run: cmake --build build --parallel
+      - name: Verify generated images
+        run: python3 tools/verify.py build

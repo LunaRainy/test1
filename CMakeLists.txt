@@ -20,13 +20,20 @@ enable_language(ASM)
 set(cpu -mcpu=cortex-m3 -mthumb -mfloat-abi=soft)
 set(linker "${CMAKE_CURRENT_SOURCE_DIR}/stm32f103c8.ld")
 file(GLOB drivers CONFIGURE_DEPENDS vendor/hal/Src/*.c)
+set(tinyusb_sources
+  vendor/tinyusb/src/common/tusb_fifo.c
+  vendor/tinyusb/src/device/usbd.c
+  vendor/tinyusb/src/class/cdc/cdc_device.c
+  vendor/tinyusb/src/portable/st/stm32_fsdev/dcd_stm32_fsdev.c
+  vendor/tinyusb/src/portable/st/stm32_fsdev/fsdev_common.c)
 add_library(st OBJECT ${drivers} vendor/device/system_stm32f1xx.c
-                         vendor/device/startup_stm32f103xb.s)
-target_include_directories(st PUBLIC app vendor/hal/Inc vendor/device vendor/core)
+                         vendor/device/startup_stm32f103xb.s ${tinyusb_sources})
+target_include_directories(st PUBLIC app vendor/hal/Inc vendor/device vendor/core
+                                     vendor/tinyusb/src)
 target_compile_definitions(st PUBLIC STM32F103xB USE_HAL_DRIVER USER_VECT_TAB_ADDRESS)
 target_compile_options(st PUBLIC ${cpu} -Os -g3 -ffunction-sections -fdata-sections
                        -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. --specs=nano.specs)
-add_executable(fsync app/main.c ${core})
+add_executable(fsync app/main.c app/usb_cdc.c ${core})
 target_link_libraries(fsync PRIVATE st)
 target_compile_options(fsync PRIVATE -Wall -Wextra -Werror -fstack-usage)
 set_target_properties(fsync PROPERTIES SUFFIX ".elf" LINK_DEPENDS "${linker}")
