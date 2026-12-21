@@ -1,8 +1,10 @@
+> 当前 firmware 已更新为 USB CDC 版。Arm GCC 14.2.1 使用 -fno-strict-aliasing 编译，Flash 22980 B，静态 RAM 7816 B。镜像一致性、USB 描述符及中断向量检查通过，尚未实板枚举。BIN SHA-256 为 `8cf5362b0382267bcbe175308588fc26ca2662c22196491fdfe1630621653068`。下方是此前的历史记录。
+
 # 交付验证记录
 
 2026-12-19　目标 STM32F103C8T6，Flash 从 `0x08000000` 开始。以下记录来自实际交叉编译、镜像解析、主机执行及指令仿真。**尚未实板烧录、采集 LA2016 波形或观测公司模组。** 仿真数据不能用作 Sensor 通过报告。
 
-## 构建与镜像
+## 历史构建与镜像（改造前）
 
 使用 Windows、Arm GNU Toolchain 14.2.Rel1、CMake 3.31.5、Ninja 1.12.1、STM32CubeF1 V1.8.7（HAL 1.1.10）。主机测试用 MinGW GCC 14.2.0。应用层启用 `-Wall -Wextra -Werror`。
 
@@ -51,5 +53,5 @@
 
 - GitHub Actions 运行 `50768531348` 全部通过：原有主机调度器与命令测试通过；STM32F103 ARM 交叉编译、镜像校验和 Unicorn 2.1.4 Cortex-M3 指令烟测通过。新固件 Flash 为 20,756 / 65,536 B（31.67%），静态 RAM 为 7,728 / 20,480 B（37.73%），剩余 12,752 B。生成镜像 SHA-256：BIN `db270898d9c8b30331819c4cfb01d235b1a4340403d36c5c9807bda56ba2885b`，HEX `e820b70666504fa4bf81e0181a6b65f6cac92e7ccb321bca92a5908a6ed635a6`，ELF `f81069be53adf1710ca894dfb662d46fbc88151fb283618724096c06da61542e`。烟测执行了新固件的 USB 初始化路径并验证原有 PWM、命令和自动扫描，但没有模拟 USB 主机枚举或 CDC 数据包收发。
 - 尚未在 STM32F103C8T6 实板完成 USB 枚举、CDC 收发、断开重连及 USB 流量下的 FSYNC 时序测量。
-- 仓库 `firmware/fsync.bin/.hex/.elf` 保持原样，仍是 USB CDC 改造前的历史构建；必须重新构建后才能测试新增 USB 功能。
+- 上述 CI 记录对应修复前的构建。
 - 板载 USB D+ 上拉电阻属于硬件前提。STM32F103 FSDEV 无内部 D+ 上拉控制，若具体小蓝板未装外部 1.5 kΩ 上拉，软件无法让其正常枚举。

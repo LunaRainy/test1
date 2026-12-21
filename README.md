@@ -6,12 +6,12 @@
 
 - [接线与电压](#wiring) · [编译烧录](#build) · [串口命令](#cli) · [用例与波形](#cases)
 - [LA2016 实测与三帧判定](#capture) · [逐帧 CSV 分析](#csv) · [定时器实现](#timing) · [复验](#verify)
-- [历史预编译 BIN](firmware/fsync.bin) · [HEX](firmware/fsync.hex) · [ELF](firmware/fsync.elf) · [本次验证记录](VALIDATION.md)
+- [USB CDC 预编译 BIN](firmware/fsync.bin) · [HEX](firmware/fsync.hex) · [ELF](firmware/fsync.elf) · [本次验证记录](VALIDATION.md)
 
 ## 第一次跑通（串口和分析仪均可选）
 
 1. BOOT0 接低。PB12 悬空，接好 SWD，给小蓝板独立供电。若需要观察波形，LA2016 的 D0、D1、D2、D3 依次接 PA6、PA7、PB0、PB1，地线接小蓝板 GND。
-2. 先按第 2 节构建本次固件，再将 `build/fsync.hex` 烧入小蓝板，或运行 `tools/flash.ps1 -ImageDir .\build` 烧录脚本。复位后即自动持续输出。需要修改参数时，优先使用小蓝板板载 USB 接口：连接 USB 数据线后，Windows 应枚举出 **FSYNC Generator** 虚拟 COM 口。终端设 **115200、8N1、无流控**，发送 ASCII 命令并加回车或换行。CDC 的波特率只是串口终端兼容参数，不改变 USB 物理速率。USART1 仍保留为 USB CDC 不可用时的 USB-TTL 备用通道。
+2. 将 `firmware/fsync.hex` 烧入小蓝板，或运行 `tools/flash.ps1` 烧录脚本。复位后即自动持续输出。需要修改参数时，优先使用小蓝板板载 USB 接口：连接 USB 数据线后，Windows 应枚举出 **FSYNC Generator** 虚拟 COM 口。终端设 **115200、8N1、无流控**，发送 ASCII 命令并加回车或换行。CDC 的波特率只是串口终端兼容参数，不改变 USB 物理速率。USART1 仍保留为 USB CDC 不可用时的 USB-TTL 备用通道。
 3. 无需发送 `start`。如需模拟丢失与恢复，先确认 D0 是高有效、1500 µs、平均 30 Hz。LA2016 设 D3 上升沿触发，保留至少 0.7 s 预触发，再执行后两条。下面的命令**逐行发**，每条都等响应。
 
 ```text
@@ -57,6 +57,8 @@ case 900
 - D1～D3 是发生器的 3.3 V 标记输出，只接测量设备。不要跟模组输出相连。若分析仪使用共享阈值，须让阈值同时落在各通道实际低、高电平之间并留足噪声裕量。没有共同窗口时先统一测量电平域或分次测，不能只按 3.3 V 设置去量 1.8 V。
 - 目前只确认模组有 FSYNC 引出。仅测 D0～D3 可验激励，无法确认内部模式或三帧同步。可请模组固件在进入自同步、确认恢复、切回 Slave 时打 GPIO 标记，或提供有帧号的日志/状态寄存器。优先同时引出 EOF。
 
+**SCU EOF 接线**　图中 SCU EOF 是帧结束事件，不能仅凭时序图确定有独立引脚。若模组原理图确认有对应的数字输出测试点，将 LA2016 的 D4 探头接该点，分析仪地接模组 GND，并按实际电压域设阈值。D0 同时测模组侧 FSYNC。不要把 EOF 接到 PA6、PA7、PB0、PB1，这四脚都是输出。若 EOF 仅为内部事件，可用模组固件将事件映射到空闲调试 GPIO，注意软件打点存在延迟。没有确认的输出时 D4 留空，不影响 USB 调宽。
+
 ### 1.2　USB CDC、USART1 与 J-Link
 
 | 小蓝板 | 连接 | 注意 |
@@ -89,14 +91,13 @@ cmake --build host
 ctest --test-dir host --output-on-failure
 ```
 
-**注意：** 仓库现有 `firmware/` 预编译文件是 USB CDC 改造前的历史版本，未包含本分支新增的 USB 虚拟串口。要测试 USB CDC，必须按上面的命令重新构建并烧录 `build/fsync.hex`；不要把旧预编译文件当作本次改造的固件。
 
 `build/fsync.elf` 含调试信息，`build/fsync.bin` 是裸镜像，`build/fsync.hex` 含地址，`build/fsync.map` 用于排查占用。预编译文件在 `firmware/`。C8 按 **64 KiB Flash、20 KiB RAM** 链接，向量表和 Flash 起点均为 `0x08000000`，初始 MSP 为 `0x20005000`，不为其他 Bootloader 预留偏移。若板上已有需保留的程序，请先备份，烧录会覆盖目标区域。BOOT0 保持低。
 
 安装 SEGGER J-Link Software，确保 `JLink.exe` 在 PATH 中。下面两条烧录命令按需要任选一条，只对指定小蓝板执行。
 
 ```powershell
-# 烧录随包历史 BIN（不含 USB CDC）
+# 烧录随包 USB CDC BIN
 .\tools\flash.ps1
 # 烧录本次编译 BIN
 .\tools\flash.ps1 -ImageDir .\build -Speed 1000

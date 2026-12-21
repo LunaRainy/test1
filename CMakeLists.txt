@@ -32,7 +32,8 @@ add_library(st OBJECT ${drivers} vendor/device/system_stm32f1xx.c
 target_include_directories(st PUBLIC app vendor/hal/Inc vendor/device vendor/core
                                      vendor/tinyusb/src)
 target_compile_definitions(st PUBLIC STM32F103xB USE_HAL_DRIVER USER_VECT_TAB_ADDRESS)
-target_compile_options(st PUBLIC ${cpu} -Os -g3 -ffunction-sections -fdata-sections
+# TinyUSB osal_none.h queue copy requires -fno-strict-aliasing on GCC.
+target_compile_options(st PUBLIC -fno-strict-aliasing ${cpu} -Os -g3 -ffunction-sections -fdata-sections
                        -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. --specs=nano.specs)
 add_executable(fsync app/main.c app/usb_cdc.c ${core})
 target_link_libraries(fsync PRIVATE st)
@@ -46,3 +47,4 @@ add_custom_command(TARGET fsync POST_BUILD
   COMMAND ${ARM_SIZE} $<TARGET_FILE:fsync>
   BYPRODUCTS fsync.bin fsync.hex fsync.map
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" VERBATIM)
+
